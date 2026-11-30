@@ -3648,8 +3648,10 @@ namespace Pizarra
             OpenList(recBtn, (panel, close) =>
             {
                 panel.Children.Add(Ui.Caption("Qué grabar"));
-                panel.Children.Add(Ui.MenuItem("Pantalla completa", c.RecordWindow == IntPtr.Zero, delegate { close(); c.SetRecordWindow(IntPtr.Zero, null); }));
+                panel.Children.Add(Ui.MenuItem("Pantalla completa", c.RecordWindow == IntPtr.Zero && c.RecordRegion.IsEmpty, delegate { close(); c.SetRecordWindow(IntPtr.Zero, null); }));
+                panel.Children.Add(Ui.MenuItem(!c.RecordRegion.IsEmpty ? c.RecordTargetLabel + " (cambiar)" : "Una región: arrastra la zona…", !c.RecordRegion.IsEmpty, delegate { close(); c.PickRecordRegion(); }));
                 panel.Children.Add(Ui.MenuItem(c.RecordWindow != IntPtr.Zero ? c.RecordTargetLabel : "Una ventana…", c.RecordWindow != IntPtr.Zero, delegate { close(); ShowWindowPicker(); }));
+                if (!c.RecordRegion.IsEmpty) panel.Children.Add(Ui.Caption("Lo que queda fuera del marco (teleprompter,\nnotas) no sale en el vídeo."));
                 panel.Children.Add(Ui.Caption("Cámara"));
                 panel.Children.Add(Ui.MenuItem("Mi cara en el vídeo (Ctrl+Alt+C)", c.CameraOn, delegate { close(); c.ToggleCamera(); }));
                 panel.Children.Add(Ui.Caption("Sonido de la grabación"));

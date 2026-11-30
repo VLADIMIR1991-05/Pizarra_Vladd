@@ -880,18 +880,39 @@ namespace Pizarra
         internal void InitCamera()
         {
             LoadCameraSettings();
-            Closed += delegate { if (cam != null) { var w = cam; cam = null; w.Close(); } };
+            LoadRecordRegion();
+            Loaded += delegate { ShowRegionFrame(); };
+            Closed += delegate
+            {
+                if (cam != null) { var w = cam; cam = null; w.Close(); }
+                if (regionFrame != null) { regionFrame.Close(); regionFrame = null; }
+            };
         }
 
-        // ---- Qué se graba: el monitor o una sola ventana ----
+        // ---- Qué se graba: el monitor, una sola ventana o una región ----
         IntPtr recordWindow;
         string recordWindowTitle;
+        System.Drawing.Rectangle recordRegion;
+        RegionFrame regionFrame;
 
         internal IntPtr RecordWindow { get { return recordWindow; } }
+        internal System.Drawing.Rectangle RecordRegion { get { return recordRegion; } }
+        internal bool RegionFrameVisible { get { return regionFrame != null && regionFrame.IsVisible; } }
+        internal RegionFrame RegionFrameView { get { return regionFrame; } }
+
+        static string RegionSettingsPath
+        {
+            get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pizarra", "region.txt"); }
+        }
 
         internal string RecordTargetLabel
         {
-            get { return recordWindow != IntPtr.Zero ? "Ventana: " + Short(recordWindowTitle, 40) : "Pantalla completa"; }
+            get
+            {
+                if (recordWindow != IntPtr.Zero) return "Ventana: " + Short(recordWindowTitle, 40);
+                if (!recordRegion.IsEmpty) return "Región de " + recordRegion.Width + " × " + recordRegion.Height + " px";
+                return "Pantalla completa";
+            }
         }
 
         static string Short(string s, int max) { return s.Length <= max ? s : s.Substring(0, max - 1) + "…"; }
@@ -900,13 +921,85 @@ namespace Pizarra
         {
             recordWindow = window;
             recordWindowTitle = title ?? "";
+            recordRegion = System.Drawing.Rectangle.Empty;
+            SaveRecordRegion();
+            ShowRegionFrame();
             Bar.UpdateRec();
             if (window != IntPtr.Zero) Toast("Se grabará solo: " + Short(recordWindowTitle, 50));
+        }
+
+        // Zona fija de la pantalla: lo que quede fuera (teleprompter, notas) no sale en el vídeo.
+        internal void SetRecordRegion(System.Drawing.Rectangle region)
+        {
+            recordWindow = IntPtr.Zero;
+            region.Intersect(System.Windows.Forms.SystemInformation.VirtualScreen);
+            recordRegion = region.Width >= 64 && region.Height >= 64 ? region : System.Drawing.Rectangle.Empty;
+            SaveRecordRegion();
+            ShowRegionFrame();
+            KeepCameraInside(RecordArea());
+            Bar.UpdateRec();
+            if (!recordRegion.IsEmpty) Toast("Solo se grabará lo que está dentro del marco (" + recordRegion.Width + " × " + recordRegion.Height + " px)");
+        }
+
+        // Opción "Una región…": se arrastra el recuadro sobre la pantalla congelada.
+        internal void PickRecordRegion()
+        {
+            if (Recording) { Toast("Para la grabación antes de cambiar la zona."); return; }
+            StartRegion(SetRecordRegion);
+        }
+
+        internal void ShowRegionFrame()
+        {
+            if (recordRegion.IsEmpty)
+            {
+                HideRegionFrame();
+                return;
+            }
+            if (regionFrame == null) regionFrame = new RegionFrame(this);
+            regionFrame.Place(recordRegion);
+        }
+
+        internal void HideRegionFrame()
+        {
+            if (regionFrame != null) regionFrame.Hide();
+        }
+
+        void SaveRecordRegion()
+        {
+            if (!AutosaveEnabled) return;
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(RegionSettingsPath));
+                var r = recordRegion;
+                File.WriteAllText(RegionSettingsPath, r.IsEmpty ? "" : r.X + ";" + r.Y + ";" + r.Width + ";" + r.Height);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        void LoadRecordRegion()
+        {
+            if (!AutosaveEnabled) return;
+            try
+            {
+                if (!File.Exists(RegionSettingsPath)) return;
+                var v = File.ReadAllText(RegionSettingsPath).Trim().Split(';');
+                int x, y, w, h;
+                if (v.Length == 4 && int.TryParse(v[0], out x) && int.TryParse(v[1], out y) && int.TryParse(v[2], out w) && int.TryParse(v[3], out h))
+                {
+                    var r = new System.Drawing.Rectangle(x, y, w, h);
+                    r.Intersect(System.Windows.Forms.SystemInformation.VirtualScreen);
+                    if (r.Width >= 64 && r.Height >= 64) recordRegion = r;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         // Área en píxeles de pantalla; si la ventana elegida ya no existe, el monitor actual.
         internal System.Drawing.Rectangle RecordArea()
         {
+            if (!recordRegion.IsEmpty) return recordRegion;
             if (recordWindow != IntPtr.Zero)
             {
                 System.Drawing.Rectangle r;
@@ -928,6 +1021,110 @@ namespace Pizarra
             if (!WindowList.IsWindow(recordWindow)) return;
             if (WindowList.IsIconic(recordWindow)) WindowList.ShowWindow(recordWindow, 9); // SW_RESTORE
             WindowList.SetForegroundWindow(recordWindow);
+        }
+    }
+
+    // Marco alrededor de la zona que se graba. Queda justo fuera de ella, no recibe clics
+    // y Windows lo excluye de las capturas: nunca sale en el vídeo.
+    class RegionFrame : Window
+    {
+        const int Edge = 4, TagHeight = 24;
+        readonly CanvasWindow c;
+        readonly Border border;
+        readonly TextBlock label;
+        readonly Border tag;
+        readonly DispatcherTimer timer;
+        System.Drawing.Rectangle region;
+
+        public RegionFrame(CanvasWindow canvas)
+        {
+            c = canvas;
+            Title = "Zona de grabación de Pizarra";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            IsHitTestVisible = false;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            SourceInitialized += delegate
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                Native.SetWindowLong(h, Native.GWL_EXSTYLE, Native.GetWindowLong(h, Native.GWL_EXSTYLE) | Native.WS_EX_TRANSPARENT | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW);
+                Gdi.SetWindowDisplayAffinity(h, 0x11); // WDA_EXCLUDEFROMCAPTURE
+            };
+            label = new TextBlock { FontFamily = Ui.Font, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            tag = new Border { Child = label, CornerRadius = new CornerRadius(6, 6, 0, 0), Padding = new Thickness(8, 0, 8, 0), Height = TagHeight, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            border = new Border { BorderThickness = new Thickness(Edge), Margin = new Thickness(0, TagHeight, 0, 0) };
+            var root = new Grid();
+            root.Children.Add(border);
+            root.Children.Add(tag);
+            Content = root;
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            timer.Tick += delegate { Refresh(); };
+            IsVisibleChanged += delegate { if (IsVisible) timer.Start(); else timer.Stop(); };
+            Closed += delegate { timer.Stop(); };
+        }
+
+        internal System.Drawing.Rectangle Region { get { return region; } }
+        internal bool ExcludedFromCapture
+        {
+            get
+            {
+                int a;
+                Gdi.GetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, out a);
+                return a == 0x11;
+            }
+        }
+
+        // Rectángulo de la ventana en píxeles: la zona más el borde y la etiqueta, por fuera.
+        internal System.Drawing.Rectangle OuterBounds
+        {
+            get
+            {
+                double d = Dpi;
+                int e = (int)Math.Ceiling(Edge * d), t = (int)Math.Ceiling(TagHeight * d);
+                return new System.Drawing.Rectangle(region.X - e, region.Y - e - t, region.Width + 2 * e, region.Height + 2 * e + t);
+            }
+        }
+
+        double Dpi
+        {
+            get
+            {
+                var src = PresentationSource.FromVisual(this);
+                if (src != null && src.CompositionTarget != null) return src.CompositionTarget.TransformToDevice.M11;
+                using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96.0;
+            }
+        }
+
+        internal void Place(System.Drawing.Rectangle area)
+        {
+            region = area;
+            if (!IsVisible)
+            {
+                Left = -10000;
+                Top = -10000;
+                Width = 10;
+                Height = 10;
+                Show();
+            }
+            var o = OuterBounds;
+            Native.SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), o.X, o.Y, o.Width, o.Height, 0x0010); // SWP_NOACTIVATE
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            bool rec = c.Recording;
+            label.Text = (rec ? "● GRABANDO   " : "Zona de grabación   ") + region.Width + " × " + region.Height;
+            tag.Background = rec ? new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x5C)) : Ui.Accent;
+            border.BorderBrush = tag.Background;
+            label.Foreground = rec ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x06, 0x12, 0x20));
+            var h = new WindowInteropHelper(this).Handle;
+            if (h != IntPtr.Zero) Native.SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0013);
         }
     }
 

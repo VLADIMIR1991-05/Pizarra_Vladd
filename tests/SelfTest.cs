@@ -152,6 +152,11 @@ namespace Pizarra
             CanvasWindow.WriteImage(bmp, System.IO.Path.Combine(dir, name));
         }
 
+        static void DeleteIfExists(string file)
+        {
+            if (File.Exists(file)) File.Delete(file);
+        }
+
         static void ShotPopup(CanvasWindow c, string name)
         {
             var el = (FrameworkElement)c.Bar.LastPop.Child;
@@ -516,6 +521,28 @@ namespace Pizarra
                 c.SetRecordWindow(IntPtr.Zero, null);
             }
             Check("grabar: pantalla completa por defecto", c.RecordTargetLabel == "Pantalla completa");
+
+            // Región: solo se graba lo de dentro; el marco queda fuera y no sale en el vídeo.
+            var zone = new System.Drawing.Rectangle(monitor.X + 100, monitor.Y + 120, 640, 360);
+            c.SetRecordRegion(zone);
+            Pump(c);
+            Check("región: se graba solo la zona", c.RecordArea() == zone && c.RecordTargetLabel == "Región de 640 × 360 px");
+            Check("región: marco visible y excluido de la captura", c.RegionFrameVisible && c.RegionFrameView.ExcludedFromCapture);
+            var outer = c.RegionFrameView.OuterBounds;
+            Check("región: el marco queda por fuera", outer.Contains(zone) && outer.X < zone.X && outer.Y < zone.Y && outer.Right > zone.Right && outer.Bottom > zone.Bottom);
+            c.SetRecordRegion(new System.Drawing.Rectangle(monitor.X, monitor.Y, 20, 20));
+            Check("región diminuta: graba el monitor", c.RecordArea() == monitor && !c.RegionFrameVisible);
+            c.SetRecordRegion(zone);
+            string clip3 = System.IO.Path.Combine(dir, "prueba-region.mp4");
+            Check("región: graba", c.BeginRecording(clip3) && c.Recording);
+            System.Threading.Thread.Sleep(500);
+            var saved3 = c.EndRecording();
+            Check("región: vídeo guardado", saved3 != null && File.Exists(clip3));
+            DeleteIfExists(clip3);
+            c.Bar.ShowRecMenu();
+            ShotPopup(c, "ui-menu-grabar-region.png");
+            c.SetRecordWindow(IntPtr.Zero, null);
+            Check("región: pantalla completa la quita", c.RecordRegion.IsEmpty && !c.RegionFrameVisible);
             c.ToggleCamera();
             Check("cámara: encendida", c.CameraOn && c.CameraView.IsVisible);
             c.Bar.UpdateCam();

@@ -607,12 +607,17 @@ namespace Pizarra
         }
 
         // ---- Captura de una región: congela la pantalla y se recorta arrastrando ----
-        internal void StartRegion()
+        internal void StartRegion() { StartRegion(null); }
+
+        // Con pick, la región no se recorta: se devuelve en píxeles de pantalla (zona a grabar).
+        internal void StartRegion(Action<System.Drawing.Rectangle> pick)
         {
             if (regionOpen) return;
             FinishText();
             Commit();
+            var toolBefore = Tool;
             if (Tool == Tool.Cursor) SetTool(lastDrawTool);
+            HideRegionFrame();
             double op = Opacity;
             if (!ScreenMode) Opacity = 0; // en pantalla el dibujo forma parte de la captura
             System.Drawing.Bitmap bmp;
@@ -629,7 +634,7 @@ namespace Pizarra
 
             var dim = new System.Windows.Shapes.Path { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x05, 0x0A, 0x16)), IsHitTestVisible = false };
             var band = new Rectangle { Stroke = new SolidColorBrush(Ui.Cyan), StrokeThickness = 1.5, IsHitTestVisible = false, Visibility = Visibility.Collapsed, Effect = new DropShadowEffect { Color = Ui.Cyan, BlurRadius = 12, ShadowDepth = 0 } };
-            var size = new TextBlock { Foreground = new SolidColorBrush(Ui.Cyan), FontFamily = Ui.Font, FontSize = 12, Text = "Arrastra para elegir la región. Esc cancela", Margin = new Thickness(4) };
+            var size = new TextBlock { Foreground = new SolidColorBrush(Ui.Cyan), FontFamily = Ui.Font, FontSize = 12, Text = pick != null ? "Arrastra sobre la zona que quieres grabar (Mayús: 16:9). Esc cancela" : "Arrastra para elegir la región. Esc cancela", Margin = new Thickness(4) };
             var label = Ui.Card(size, 8, 2);
             label.IsHitTestVisible = false;
             var marks = new Canvas { IsHitTestVisible = false };
@@ -663,7 +668,14 @@ namespace Pizarra
             regionRoot.MouseMove += delegate(object s, MouseEventArgs e)
             {
                 if (!down) return;
-                sel = new Rect(start, e.GetPosition(regionRoot));
+                var end = e.GetPosition(regionRoot);
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                {
+                    // Proporción 16:9, la de los vídeos y las presentaciones.
+                    double w = Math.Abs(end.X - start.X), h = w * 9 / 16;
+                    end = new Point(end.X, start.Y + (end.Y >= start.Y ? h : -h));
+                }
+                sel = new Rect(start, end);
                 paint(sel);
                 band.Width = sel.Width;
                 band.Height = sel.Height;
@@ -680,10 +692,29 @@ namespace Pizarra
                 down = false;
                 regionRoot.ReleaseMouseCapture();
                 CloseRegion();
+                if (pick != null)
+                {
+                    bmp.Dispose();
+                    if (toolBefore == Tool.Cursor) SetTool(Tool.Cursor);
+                    double ds = DeviceScale;
+                    var m = System.Windows.Forms.Screen.AllScreens[MonitorIndex].Bounds;
+                    var px = new System.Drawing.Rectangle(m.X + (int)Math.Round(sel.X * ds), m.Y + (int)Math.Round(sel.Y * ds), (int)Math.Round(sel.Width * ds), (int)Math.Round(sel.Height * ds));
+                    if (px.Width >= 64 && px.Height >= 64) pick(px);
+                    else { Toast("La zona es demasiado pequeña: arrastra un recuadro más grande."); ShowRegionFrame(); }
+                    return;
+                }
                 using (bmp)
                     if (sel.Width >= 4 && sel.Height >= 4) CompleteRegion(bmp, sel, true);
             };
-            regionCancel = delegate { bmp.Dispose(); };
+            regionCancel = delegate
+            {
+                bmp.Dispose();
+                if (pick != null)
+                {
+                    if (toolBefore == Tool.Cursor) SetTool(Tool.Cursor);
+                    ShowRegionFrame();
+                }
+            };
             Activate();
             Focus();
         }
@@ -997,6 +1028,7 @@ namespace Pizarra
                 new Cmd("Cámara: encender o apagar la ventanita con tu cara", "Ctrl+Alt+C", ToggleCamera),
                 new Cmd("Grabar la pantalla completa", "", delegate { SetRecordWindow(IntPtr.Zero, null); }),
                 new Cmd("Capturar una región de la pantalla", "", StartRegion),
+                new Cmd("Grabar solo una región de la pantalla", "", PickRecordRegion),
                 new Cmd("Capturar la pantalla en una hoja nueva", "", CaptureToSheet),
                 new Cmd("Insertar imagen", "", PickImage),
                 new Cmd("Guardar", "Ctrl+S", delegate { Save(false); }),
