@@ -45,6 +45,7 @@ $args += "$PSScriptRoot\Pizarra.cs"
 $args += "$PSScriptRoot\Pro.cs"
 $args += "$PSScriptRoot\Video.cs"
 $args += "$PSScriptRoot\Audio.cs"
+$args += "$PSScriptRoot\Camera.cs"
 $args += $Extra
 & "$fw\csc.exe" @args
 if ($LASTEXITCODE -ne 0) { throw "Error de compilacion" }

@@ -1182,11 +1182,13 @@ namespace Pizarra
                 HwndSource.FromHwnd(hwnd).AddHook(WndProc);
                 Native.RegisterHotKey(hwnd, Native.HOTKEY_ID, Native.MOD_CONTROL | Native.MOD_ALT, KeyInterop.VirtualKeyFromKey(Key.D));
                 Native.RegisterHotKey(hwnd, RecHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT, KeyInterop.VirtualKeyFromKey(Key.R));
+                Native.RegisterHotKey(hwnd, CamHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT, KeyInterop.VirtualKeyFromKey(Key.C));
                 PlaceOnMonitor();
             };
             Closed += delegate
             {
                 Native.UnregisterHotKey(hwnd, RecHotkeyId);
+                Native.UnregisterHotKey(hwnd, CamHotkeyId);
                 Native.UnregisterHotKey(hwnd, Native.HOTKEY_ID);
                 fadeTimer.Stop();
                 autosaveTimer.Stop();
@@ -1220,6 +1222,11 @@ namespace Pizarra
             else if (msg == Native.WM_HOTKEY && w.ToInt32() == RecHotkeyId)
             {
                 ToggleRecording();
+                handled = true;
+            }
+            else if (msg == Native.WM_HOTKEY && w.ToInt32() == CamHotkeyId)
+            {
+                ToggleCamera();
                 handled = true;
             }
             return IntPtr.Zero;
@@ -3363,7 +3370,7 @@ namespace Pizarra
         readonly CanvasWindow c;
         readonly Dictionary<Tool, Button> toolButtons = new Dictionary<Tool, Button>();
         readonly Dictionary<Color, Button> swatches = new Dictionary<Color, Button>();
-        readonly Button traceBtn, convertBtn, proBtn, recBtn, miniRec;
+        readonly Button traceBtn, convertBtn, proBtn, recBtn, miniRec, camBtn, miniCam;
         readonly TextBlock recLabel;
         readonly Ellipse recDot;
         readonly Button[] presetBtns = new Button[5];
@@ -3472,7 +3479,10 @@ namespace Pizarra
             recBtn = new Button { Style = Ui.ButtonStyle, Content = recContent, Width = 58, ToolTip = "Grabar la pantalla en vídeo MP4 (Ctrl+Alt+R)" };
             recBtn.Click += delegate { c.ToggleRecording(); };
             row1.Children.Add(recBtn);
-            row1.Children.Add(Ui.Chevron("Sonido de la grabación", ShowRecMenu));
+            row1.Children.Add(Ui.Chevron("Qué grabar (pantalla o ventana), cámara y sonido", ShowRecMenu));
+            camBtn = Ui.Glyph("", "Cámara (Ctrl+Alt+C): tu cara en una ventanita que sale en el vídeo. Arrástrala para moverla y estira la esquina para cambiar su tamaño", delegate { c.ToggleCamera(); });
+            row1.Children.Add(camBtn);
+            row1.Children.Add(Ui.Chevron("Opciones de la cámara: forma, tamaño, posición y espejo", ShowCamMenu));
             row1.Children.Add(Ui.Separator());
             row1.Children.Add(Ui.Glyph("", "Compactar la barra", delegate { SetCompact(true); }));
             row1.Children.Add(Ui.Glyph("", "Minimizar", delegate { c.WindowState = WindowState.Minimized; }));
@@ -3573,6 +3583,8 @@ namespace Pizarra
             miniRec = new Button { Style = Ui.ButtonStyle, ToolTip = "Grabar la pantalla en vídeo (Ctrl+Alt+R)", Content = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(RecRed) } };
             miniRec.Click += delegate { c.ToggleRecording(); };
             miniRow.Children.Add(miniRec);
+            miniCam = Ui.Glyph("", "Cámara (Ctrl+Alt+C)", delegate { c.ToggleCamera(); });
+            miniRow.Children.Add(miniCam);
             miniRow.Children.Add(Ui.Glyph("", "Mostrar la barra completa", delegate { SetCompact(false); }));
             miniRow.Visibility = Visibility.Collapsed;
             mini = miniRow;
@@ -3620,7 +3632,7 @@ namespace Pizarra
             var t = c.RecordingTime;
             recLabel.Text = c.Recording ? ((int)t.TotalMinutes).ToString("00") + ":" + t.Seconds.ToString("00") : c.CountingDown ? "…" : "REC";
             recLabel.Foreground = active ? new SolidColorBrush(RecRed) : new SolidColorBrush(Ui.Text);
-            recBtn.ToolTip = c.Recording ? "Parar la grabación (Ctrl+Alt+R)" : c.CountingDown ? "Cancelar" : "Grabar la pantalla en vídeo MP4 (Ctrl+Alt+R). Sonido: " + c.RecordSoundLabel;
+            recBtn.ToolTip = c.Recording ? "Parar la grabación (Ctrl+Alt+R)" : c.CountingDown ? "Cancelar" : "Grabar en vídeo MP4 (Ctrl+Alt+R). " + c.RecordTargetLabel + ". Sonido: " + c.RecordSoundLabel;
             miniRec.Tag = active ? "on" : null;
             if (c.Recording && Ui.Motion && !recDot.HasAnimatedProperties)
                 recDot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.2, TimeSpan.FromMilliseconds(600)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
@@ -3635,10 +3647,44 @@ namespace Pizarra
         {
             OpenList(recBtn, (panel, close) =>
             {
+                panel.Children.Add(Ui.Caption("Qué grabar"));
+                panel.Children.Add(Ui.MenuItem("Pantalla completa", c.RecordWindow == IntPtr.Zero, delegate { close(); c.SetRecordWindow(IntPtr.Zero, null); }));
+                panel.Children.Add(Ui.MenuItem(c.RecordWindow != IntPtr.Zero ? c.RecordTargetLabel : "Una ventana…", c.RecordWindow != IntPtr.Zero, delegate { close(); ShowWindowPicker(); }));
+                panel.Children.Add(Ui.Caption("Cámara"));
+                panel.Children.Add(Ui.MenuItem("Mi cara en el vídeo (Ctrl+Alt+C)", c.CameraOn, delegate { close(); c.ToggleCamera(); }));
                 panel.Children.Add(Ui.Caption("Sonido de la grabación"));
                 panel.Children.Add(Ui.MenuItem("Micrófono", c.RecordMic, delegate { close(); c.SetRecordSound(!c.RecordMic, c.RecordSystem); }));
                 panel.Children.Add(Ui.MenuItem("Audio del equipo", c.RecordSystem, delegate { close(); c.SetRecordSound(c.RecordMic, !c.RecordSystem); }));
                 panel.Children.Add(Ui.Caption(c.Recording ? "Se aplica a la próxima grabación." : "Se usan los dispositivos\npredeterminados de Windows."));
+            });
+        }
+
+        internal void ShowCamMenu()
+        {
+            OpenList(camBtn, (panel, close) => c.FillCameraMenu(panel, close));
+        }
+
+        internal void UpdateCam()
+        {
+            camBtn.Tag = c.CameraOn ? "on" : null;
+            miniCam.Tag = camBtn.Tag;
+        }
+
+        // Lista las ventanas abiertas para grabar solo una de ellas.
+        internal void ShowWindowPicker()
+        {
+            var windows = WindowList.Open();
+            OpenList(recBtn, (panel, close) =>
+            {
+                panel.Children.Add(Ui.Caption("Elige la ventana que quieres grabar"));
+                foreach (var w in windows.Take(20))
+                {
+                    var item = w;
+                    string title = item.Value.Length > 60 ? item.Value.Substring(0, 59) + "…" : item.Value;
+                    panel.Children.Add(Ui.MenuItem(title, item.Key == c.RecordWindow, delegate { close(); c.SetRecordWindow(item.Key, item.Value); }));
+                }
+                if (windows.Count == 0) panel.Children.Add(Ui.Caption("No hay otras ventanas abiertas."));
+                panel.Children.Add(Ui.Caption("Se graba el recuadro de la ventana: no la muevas\nmientras grabas. La cámara se coloca dentro."));
             });
         }
 

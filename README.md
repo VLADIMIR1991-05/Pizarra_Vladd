@@ -27,6 +27,8 @@ El programa no está firmado, así que Windows puede avisar al abrirlo: pulsa **
 | Presentación | `F5`: pantalla limpia, flechas para cambiar de hoja y cronómetro |
 | Repetición | Reproduce el dibujo trazo a trazo, sin modificar la hoja. Muestra solo los trazos, no textos ni imágenes |
 | Grabar vídeo | Botón **REC** o `Ctrl+Alt+R`: tras una cuenta atrás, graba el monitor con el cursor en MP4 (H.264, 30 fps) en `Vídeos\Pizarra`, con micrófono y audio del equipo (AAC); cada uno se activa en la flecha junto a **REC**. La barra de herramientas no sale en el vídeo |
+| Cámara | Botón de cámara o `Ctrl+Alt+C`: tu cara en una ventanita siempre visible que sale en el vídeo junto con la pantalla. Se mueve arrastrándola y se redimensiona estirando la esquina, con la rueda del ratón o con los tamaños S, M, L y XL; forma de círculo, rectángulo o cuadrado, espejo y esquinas rápidas en la flecha junto al botón o con clic derecho |
+| Grabar una ventana | En la flecha junto a **REC**, **Una ventana…** graba solo el recuadro de la ventana elegida en lugar del monitor completo; la cámara se coloca dentro si estaba fuera |
 | Captura de región | Congela la pantalla, se arrastra un recuadro y el recorte va al portapapeles y a una hoja nueva |
 | Exportar SVG | Vectorial, con trazos, texto e imágenes. Neón, plasma y aerosol se simplifican |
 | Selección | `Ctrl+A` todo, `Ctrl+D` duplicar y alinear en 6 direcciones desde el botón **PRO** |

@@ -216,6 +216,7 @@ namespace Pizarra
             Closed += delegate { thumbTimer.Stop(); presentTimer.Stop(); replayTimer.Stop(); EndRecording(); };
             LoadPresets();
             LoadRecordSound();
+            InitCamera();
         }
 
         bool IsDrawingTool
@@ -993,6 +994,8 @@ namespace Pizarra
                 new Cmd("Convertir dibujos en formas", "", delegate { ConvertSelectionToShapes(); }),
                 new Cmd("Suavizar trazos", "", SmoothSelection),
                 new Cmd("Grabar la pantalla en vídeo", "Ctrl+Alt+R", ToggleRecording),
+                new Cmd("Cámara: encender o apagar la ventanita con tu cara", "Ctrl+Alt+C", ToggleCamera),
+                new Cmd("Grabar la pantalla completa", "", delegate { SetRecordWindow(IntPtr.Zero, null); }),
                 new Cmd("Capturar una región de la pantalla", "", StartRegion),
                 new Cmd("Capturar la pantalla en una hoja nueva", "", CaptureToSheet),
                 new Cmd("Insertar imagen", "", PickImage),
@@ -1275,7 +1278,7 @@ namespace Pizarra
             string[][] sections =
             {
                 new[] { "Herramientas", "P lápiz · H resaltador · E borrador", "T texto · W escritura · N nota", "V seleccionar · M mano · K láser", "L línea · A flecha · R rectángulo · O elipse", "1-9 y 0 colores · [ y ] grosor", "Botón derecho: menú radial" },
-                new[] { "Pro", "Ctrl+K paleta de comandos", "F5 presentación · F2 miniaturas", "Ctrl+Alt+R grabar la pantalla en vídeo", "Ctrl+0 ajustar la vista al contenido", "Ctrl+1 a 5 favoritos", "Ctrl+Mayús+1 a 5 guardar favorito", "Ctrl+A seleccionar todo · Ctrl+D duplicar" },
+                new[] { "Pro", "Ctrl+K paleta de comandos", "F5 presentación · F2 miniaturas", "Ctrl+Alt+R grabar la pantalla en vídeo", "Ctrl+Alt+C encender o apagar la cámara", "Ctrl+0 ajustar la vista al contenido", "Ctrl+1 a 5 favoritos", "Ctrl+Mayús+1 a 5 guardar favorito", "Ctrl+A seleccionar todo · Ctrl+D duplicar" },
                 new[] { "Trazo punto a punto", "Clic añade punto", "Doble clic, botón derecho o Enter termina", "Retroceso quita el último · Esc cancela", "Clic junto al inicio cierra", "Mayús ajusta a 45 grados" },
                 new[] { "Letras a texto", "Escribe a mano y haz una pausa", "Enter acepta · Esc deja el trazo", "Seguir escribiendo acepta" },
                 new[] { "Hojas", "Ctrl+N nueva · RePág y AvPág cambiar", "Rueda desplazar · Mayús+rueda horizontal", "Ctrl+rueda zoom · botón central arrastrar" },

@@ -116,13 +116,18 @@ namespace Pizarra
 
         static void RenderBar(CanvasWindow c, string name)
         {
-            c.Bar.UpdateLayout();
-            var bmp = new RenderTargetBitmap((int)c.Bar.ActualWidth, (int)c.Bar.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            ShotWindow(c.Bar, name);
+        }
+
+        static void ShotWindow(Window w, string name)
+        {
+            w.UpdateLayout();
+            var bmp = new RenderTargetBitmap((int)w.ActualWidth, (int)w.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(Brushes.LightGray, null, new Rect(0, 0, c.Bar.ActualWidth, c.Bar.ActualHeight));
-                dc.DrawRectangle(new VisualBrush((Visual)c.Bar.Content), null, new Rect(0, 0, c.Bar.ActualWidth, c.Bar.ActualHeight));
+                dc.DrawRectangle(Brushes.LightGray, null, new Rect(0, 0, w.ActualWidth, w.ActualHeight));
+                dc.DrawRectangle(new VisualBrush((Visual)w.Content), null, new Rect(0, 0, w.ActualWidth, w.ActualHeight));
             }
             bmp.Render(dv);
             CanvasWindow.WriteImage(bmp, System.IO.Path.Combine(dir, name));
@@ -492,6 +497,73 @@ namespace Pizarra
             Check("vídeo: termina y restaura la barra", !c.Recording && c.BarDisplayAffinity == 0 && saved != null && File.Exists(saved.Value.Path) && saved.Value.Time.TotalSeconds > 0.4);
             Check("vídeo: terminar dos veces no falla", c.EndRecording() == null);
             File.Delete(clip2);
+
+            // --- Cámara y ventana a grabar ---
+            var camNames = Cam.Names();
+            log.WriteLine("INFO cámara: " + camNames.Count + " [" + string.Join(", ", camNames) + "]");
+            var ownHandle = new System.Windows.Interop.WindowInteropHelper(c).Handle;
+            var openWindows = WindowList.Open();
+            Check("ventanas: no incluye las de Pizarra", openWindows.All(w => w.Key != ownHandle && w.Value.Length > 0));
+            var monitor = System.Windows.Forms.Screen.AllScreens[Math.Min(c.MonitorIndex, c.MonitorCount - 1)].Bounds;
+            c.SetRecordWindow(new IntPtr(0x7FFF0001), "No existe");
+            Check("ventana inexistente: graba el monitor", c.RecordArea() == monitor && c.RecordWindow == IntPtr.Zero);
+            if (openWindows.Count > 0)
+            {
+                System.Drawing.Rectangle wr;
+                bool visible = WindowList.Bounds(openWindows[0].Key, out wr);
+                c.SetRecordWindow(openWindows[0].Key, openWindows[0].Value);
+                if (visible && wr.Width >= 64 && wr.Height >= 64) Check("ventana: graba su recuadro", c.RecordArea().Width <= wr.Width && c.RecordWindow == openWindows[0].Key);
+                c.SetRecordWindow(IntPtr.Zero, null);
+            }
+            Check("grabar: pantalla completa por defecto", c.RecordTargetLabel == "Pantalla completa");
+            c.ToggleCamera();
+            Check("cámara: encendida", c.CameraOn && c.CameraView.IsVisible);
+            c.Bar.UpdateCam();
+            c.Bar.ShowCamMenu();
+            ShotPopup(c, "ui-menu-camara.png");
+            c.Bar.ShowRecMenu();
+            ShotPopup(c, "ui-menu-grabar.png");
+            c.SetCameraShape(CamShape.Circle);
+            c.SetCameraWidth(300);
+            Pump(c);
+            Check("cámara: círculo redimensionable", Math.Abs(c.CameraView.Width - 300) < 1 && Math.Abs(c.CameraView.Height - 300) < 1);
+            c.CameraView.Scale(2);
+            Check("cámara: la rueda agranda", Math.Abs(c.CameraView.Width - 600) < 1);
+            c.SetCameraWidth(10);
+            Check("cámara: tamaño mínimo", c.CameraView.Width >= CameraWindow.MinSize);
+            c.SetCameraShape(CamShape.Rounded);
+            c.SetCameraWidth(320);
+            Check("cámara: rectángulo apaisado", c.CameraView.Width > c.CameraView.Height);
+            c.PlaceCamera(0);
+            Pump(c);
+            Check("cámara: colocada dentro del área grabada", monitor.Contains(c.CameraView.PixelBounds));
+            if (camNames.Count > 0)
+            {
+                var until = DateTime.Now.AddSeconds(6);
+                while (DateTime.Now < until && !c.CameraView.HasPicture && c.CameraView.Problem == null)
+                {
+                    System.Threading.Thread.Sleep(50);
+                    c.Dispatcher.Invoke(DispatcherPriority.Background, new Action(delegate { }));
+                }
+                log.WriteLine("INFO cámara: fotogramas=" + c.CameraView.FeedFrames + " problema=[" + c.CameraView.Problem + "]");
+                if (c.CameraView.Problem == null) Check("cámara: muestra la imagen", c.CameraView.HasPicture);
+                ShotWindow(c.CameraView, "ui-camara.png");
+                // Misma captura que usa la grabación (con CAPTUREBLT): la ventanita debe salir.
+                var pb = c.CameraView.PixelBounds;
+                using (var grab = new System.Drawing.Bitmap(pb.Width, pb.Height))
+                {
+                    using (var g = System.Drawing.Graphics.FromImage(grab))
+                    {
+                        IntPtr to = g.GetHdc(), screen = Native.GetDC(IntPtr.Zero);
+                        Native.BitBlt(to, 0, 0, pb.Width, pb.Height, screen, pb.X, pb.Y, Native.SRCCOPY | Native.CAPTUREBLT);
+                        Native.ReleaseDC(IntPtr.Zero, screen);
+                        g.ReleaseHdc(to);
+                    }
+                    grab.Save(System.IO.Path.Combine(dir, "captura-camara.png"));
+                }
+            }
+            c.ToggleCamera();
+            Check("cámara: apagada", !c.CameraOn);
 
             // --- Ayuda ---
             Press(c, Key.F1);

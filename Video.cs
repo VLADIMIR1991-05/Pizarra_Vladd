@@ -19,7 +19,12 @@ namespace Pizarra
     [ComImport, Guid("44ae0fa8-ea31-4109-8d2e-4cae4997c555"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMFMediaType
     {
-        void a00(); void a01(); void a02(); void a03(); void a04(); void a05(); void a06(); void a07(); void a08();
+        void a00(); void a01(); void a02(); void a03();
+        void GetUINT32([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out int value);
+        void GetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out long value);
+        void a06();
+        void GetGUID([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, out Guid value);
+        void a08();
         void a09(); void a10(); void a11(); void a12(); void a13(); void a14(); void a15(); void a16(); void a17();
         void SetUINT32([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, int value);
         void SetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, long value);
@@ -494,10 +499,11 @@ namespace Pizarra
         void StartCountdown()
         {
             countdown = 3;
+            PrepareRecordTarget();
             countdownText = new System.Windows.Controls.TextBlock { Text = "3", Foreground = Ui.Accent, FontFamily = Ui.Font, FontSize = 150, TextAlignment = TextAlignment.Center, Margin = new Thickness(50, 0, 50, 0) };
             var body = new StackPanel();
             body.Children.Add(countdownText);
-            var hint = Ui.Caption("Sonido: " + RecordSoundLabel + "\nVuelve a pulsar REC para cancelar");
+            var hint = Ui.Caption("Graba: " + RecordTargetLabel + "\nCámara: " + (CameraOn ? "encendida" : "apagada") + "\nSonido: " + RecordSoundLabel + "\nVuelve a pulsar REC para cancelar");
             hint.TextAlignment = TextAlignment.Center;
             body.Children.Add(hint);
             var card = Ui.Card(body, 20, 14);
@@ -560,7 +566,8 @@ namespace Pizarra
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file));
                 ExcludeBarFromVideo(true);
-                var b = System.Windows.Forms.Screen.AllScreens[Math.Min(MonitorIndex, MonitorCount - 1)].Bounds;
+                var b = RecordArea();
+                KeepCameraInside(b);
                 var r = new ScreenRecorder(file, b, RecordMic, RecordSystem);
                 r.Start();
                 problem = r.Error;
